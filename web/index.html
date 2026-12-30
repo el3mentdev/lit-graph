@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>lit-graph · ML / RL / SFT Citation Graph & Source Explorer</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel-2: #181f2e;
+    --border: #263147;
+    --text: #e6edf7;
+    --muted: #8b9bb8;
+    --accent: #6aa6ff;
+    --anchor: #f59e0b;
+    --ancestor: #60a5fa;
+    --refute: #f87171;
+    --fix: #34d399;
+    --lateral: #2dd4bf;
+    --atlas: #c084fc;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; overflow: hidden; }
+  header {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+    background: var(--panel); border-bottom: 1px solid var(--border); height: 54px;
+  }
+  .brand { font-weight: 700; letter-spacing: 0.02em; font-size: 14px; color: var(--accent); white-space: nowrap; }
+  .search-bar { display: flex; flex: 1; gap: 6px; max-width: 780px; }
+  input, select, button {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 10px; font-size: 12.5px; font-family: inherit;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  button { cursor: pointer; font-weight: 500; transition: background 0.15s, border-color 0.15s; }
+  button:hover { background: #222c40; border-color: var(--accent); }
+  button.primary { background: #1e3a6d; border-color: #3b6fd8; }
+  button.primary:hover { background: #264a8a; }
+  .status-pills { margin-left: auto; display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: var(--muted); }
+  .pill { padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); white-space: nowrap; }
+  .pill.ok { border-color: #1f6f52; color: #6ee7b7; }
+  .pill.warn { border-color: #7c3b20; color: #fdba74; }
+
+  main {
+    display: grid; grid-template-columns: 1.25fr 1.15fr 0.9fr; height: calc(100vh - 54px);
+  }
+  .pane { display: flex; flex-direction: column; border-right: 1px solid var(--border); overflow: hidden; min-width: 0; }
+  .pane:last-child { border-right: none; }
+  .pane-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); font-weight: 600;
+  }
+  .pane-body { flex: 1; overflow: auto; padding: 12px; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  .tab { padding: 4px 9px; font-size: 11.5px; border-radius: 5px; background: transparent; border: 1px solid transparent; color: var(--muted); }
+  .tab.active { background: var(--panel-2); border-color: var(--border); color: var(--text); }
+
+  #graph-wrap { position: relative; flex: 1; background: radial-gradient(circle at 50% 45%, #111827 0%, #090c12 100%); overflow: hidden; }
+  #graph-svg { width: 100%; height: 100%; display: block; cursor: grab; }
+  #graph-svg:active { cursor: grabbing; }
+  .legend {
+    position: absolute; bottom: 10px; left: 10px; display: flex; gap: 10px; flex-wrap: wrap;
+    background: rgba(11,14,20,0.88); border: 1px solid var(--border); padding: 6px 10px; border-radius: 6px; font-size: 11px;
+  }
+  .leg-item { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  #edge-tip {
+    position: absolute; top: 10px; right: 10px; max-width: 340px; display: none;
+    background: rgba(18,23,34,0.96); border: 1px solid var(--accent); border-radius: 7px; padding: 9px 11px; font-size: 11.5px; line-height: 1.45;
+  }
+
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .card h3 { margin: 0 0 6px; font-size: 13px; color: #dbeafe; }
+  .meta { color: var(--muted); font-size: 11.5px; display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px; background: var(--panel-2); border: 1px solid var(--border); margin: 2px 4px 2px 0; }
+  .tag.stage { border-color: #3b6fd8; color: #93c5fd; }
+  .tag.refute { border-color: #991b1b; color: #fca5a5; }
+  .tag.fix { border-color: #065f46; color: #6ee7b7; }
+  .tag.warn { border-color: #92400e; color: #fcd34d; }
+  .eq { font-family: var(--mono); font-size: 11.5px; background: #090d14; border: 1px solid var(--border); padding: 8px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; margin: 6px 0; color: #c7d9ff; }
+  .quote { border-left: 2px solid var(--accent); padding-left: 8px; color: #cbd5e1; margin: 5px 0; font-size: 12px; line-height: 1.45; }
+  .result-row { background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 9px 10px; margin-bottom: 8px; }
+  .result-row:hover { border-color: var(--accent); }
+  .result-title { font-weight: 600; color: #e2ecff; margin-bottom: 4px; cursor: pointer; }
+  .result-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .btn-sm { padding: 3px 7px; font-size: 11px; }
+  .empty { color: var(--muted); text-align: center; padding: 28px 14px; line-height: 1.5; }
+  .loading { color: var(--anchor); font-size: 12px; padding: 6px 10px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">lit-graph</div>
+  <div class="search-bar">
+    <input id="q-input" style="flex:1" placeholder="Search ML/RL/SFT papers or enter arXiv ID (e.g. 2402.03300, 2503.20783, GRPO length bias)..." />
+    <select id="q-mode">
+      <option value="graph">Graph Search (Hybrid + 1-Hop Consensus)</option>
+      <option value="hybrid">Hybrid (SearXNG+OA+arXiv+Local)</option>
+      <option value="fresh_arxiv">Fresh arXiv</option>
+      <option value="critiques">Critiques &amp; Bias</option>
+      <option value="code">Code &amp; HF</option>
+      <option value="local">Local FTS5</option>
+    </select>
+    <button class="primary" id="btn-search">Search</button>
+    <button id="btn-explore">Explore Graph</button>
+  </div>
+  <div class="status-pills">
+    <span class="pill" id="sx-pill">SearXNG: checking…</span>
+    <span class="pill" id="db-pill">Graph: …</span>
+  </div>
+</header>
+
+<main>
+  <!-- Pane 1: Temporal Epistemic Citation Graph -->
+  <section class="pane">
+    <div class="pane-head">
+      <span id="graph-title">Temporal Epistemic Citation Graph</span>
+      <span id="graph-loading" class="loading" style="display:none">Traversing graph…</span>
+    </div>
+    <div id="graph-wrap">
+      <svg id="graph-svg"></svg>
+      <div id="edge-tip"></div>
+      <div class="legend">
+        <span class="leg-item"><span class="dot" style="background:var(--anchor)"></span>Anchor</span>
+        <span class="leg-item"><span class="dot" style="background:var(--ancestor)"></span>Load-Bearing Ancestor</span>
+        <span class="leg-item"><span class="dot" style="background:var(--refute)"></span>Refutation / Caveat</span>
+        <span class="leg-item"><span class="dot" style="background:var(--fix)"></span>Fix / Successor</span>
+        <span class="leg-item"><span class="dot" style="background:var(--lateral)"></span>Lateral Twin / Co-Cited</span>
+        <span class="leg-item"><span class="dot" style="background:var(--atlas)"></span>Research Atlas</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pane 2: Source-First Paper Inspector -->
+  <section class="pane">
+    <div class="pane-head">
+      <span id="inspector-title">Source-First Paper Inspector</span>
+      <div style="display:flex;gap:6px">
+        <button class="btn-sm" id="btn-add-compare" style="display:none">+ Compare</button>
+      </div>
+    </div>
+    <div class="tabs" id="inspector-tabs">
+      <button class="tab active" data-tab="card">Method Card</button>
+      <button class="tab" data-tab="equations">Equations</button>
+      <button class="tab" data-tab="tables">Tables</button>
+      <button class="tab" data-tab="aftermath">Aftermath</button>
+      <button class="tab" data-tab="lineage">Lineage</button>
+      <button class="tab" data-tab="version_diff">v1→Latest Diff</button>
+      <button class="tab" data-tab="rebuttals">OpenReview</button>
+      <button class="tab" data-tab="span">Span Search</button>
+      <button class="tab" data-tab="atlas">Atlas Bridge</button>
+    </div>
+    <div class="pane-body" id="inspector-body">
+      <div class="empty">
+        Search for an ML/RL/SFT topic or enter an arXiv ID (for example <b>2402.03300</b> for DeepSeekMath/GRPO or <b>2503.20783</b> for Dr. GRPO) and click <b>Explore Graph</b>.
+      </div>
+    </div>
+  </section>
+
+  <!-- Pane 3: Search Results & Controlled Delta Matrix -->
+  <section class="pane">
+    <div class="pane-head">
+      <span>Search &amp; Delta Matrix</span>
+      <button class="btn-sm primary" id="btn-run-compare" disabled>Compare (0)</button>
+    </div>
+    <div class="tabs" id="right-tabs">
+      <button class="tab active" data-rtab="results">Search Results</button>
+      <button class="tab" data-rtab="delta">Delta Matrix</button>
+    </div>
+    <div class="pane-body" id="right-body">
+      <div class="empty">Multi-channel search results (SearXNG + OpenAlex + arXiv + Local FTS5) and side-by-side Delta Matrix comparisons appear here.</div>
+    </div>
+  </section>
+</main>
+
+<script>
+const state = {
+  currentPaperId: null,
+  exploreData: null,
+  activeTab: 'card',
+  rightTab: 'results',
+  searchData: null,
+  compareIds: [],
+  deltaData: null,
+  viewCache: {},
+}
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]))
+
+async function api(path, body) {
+  const res = await fetch(path, body !== undefined ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  } : undefined)
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data
+}
+
+async function refreshStatus() {
+  try {
+    const s = await api('/api/status')
+    const sxPill = document.getElementById('sx-pill')
+    sxPill.textContent = s.searxng.ok ? `SearXNG: online (${s.searxng.engines.length} engines)` : 'SearXNG: offline (API fallback)'
+    sxPill.className = 'pill ' + (s.searxng.ok ? 'ok' : 'warn')
+    document.getElementById('db-pill').textContent = `Graph: ${s.stats.papers} papers · ${s.stats.parsedPapers} parsed · ${s.stats.citations} edges`
+  } catch (e) {
+    document.getElementById('sx-pill').textContent = 'Status error'
+  }
+}
+
+async function doSearch() {
+  const q = document.getElementById('q-input').value.trim()
+  if (!q) return
+  const mode = document.getElementById('q-mode').value
+  state.rightTab = 'results'
+  updateRightTabs()
+  document.getElementById('right-body').innerHTML = '<div class="loading">Searching SearXNG + OpenAlex + arXiv + Local FTS5…</div>'
+  try {
+    state.searchData = await api('/api/tool/lit_search', { query: q, mode, limit: 15 })
+    renderRightPane()
+    refreshStatus()
+  } catch (e) {
+    document.getElementById('right-body').innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`
+  }
+}
+
+async function explorePaper(paperRef) {
+  if (!paperRef) return
+  document.getElementById('graph-loading').style.display = 'inline'
+  document.getElementById('inspector-body').innerHTML = '<div class="loading">Downloading arXiv LaTeX/HTML, parsing equations & inline citations, traversing lineage/aftermath/lateral graph…</div>'
+  try {
+    const data = await api('/api/explore', { paper: paperRef, depth: 1 })
+    state.exploreData = data
+    state.currentPaperId = data.card.paper.id
+    state.viewCache = { card: data.card }
+    document.getElementById('graph-title').textContent = `Graph · ${data.card.paper.title.slice(0, 56)}`
+    document.getElementById('inspector-title').textContent = `${data.card.paper.id} (${data.card.paper.sourceFidelity})`
+    document.getElementById('btn-add-compare').style.display = 'inline-block'
+    renderGraph(data)
+    renderInspector()
+    refreshStatus()
+  } catch (e) {
+    document.getElementById('inspector-body').innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`
+  } finally {
+    document.getElementById('graph-loading').style.display = 'none'
+  }
+}
+
+function addToCompare(id) {
+  if (!id || state.compareIds.includes(id)) return
+  if (state.compareIds.length >= 5) state.compareIds.shift()
+  state.compareIds.push(id)
+  const btn = document.getElementById('btn-run-compare')
+  btn.textContent = `Compare (${state.compareIds.length})`
+  btn.disabled = state.compareIds.length < 2
+}
+
+async function runCompare() {
+  if (state.compareIds.length < 2) return
+  state.rightTab = 'delta'
+  updateRightTabs()
+  document.getElementById('right-body').innerHTML = '<div class="loading">Parsing papers & building equation/protocol Delta Matrix…</div>'
+  try {
+    state.deltaData = await api('/api/tool/lit_compare', { papers: state.compareIds })
+    renderRightPane()
+    refreshStatus()
+  } catch (e) {
+    document.getElementById('right-body').innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`
+  }
+}
+
+function renderGraph(data) {
+  const svg = document.getElementById('graph-svg')
+  const tip = document.getElementById('edge-tip')
+  const rect = svg.getBoundingClientRect()
+  const W = Math.max(520, rect.width || 620)
+  const H = Math.max(460, rect.height || 520)
+
+  const anchor = data.card.paper
+  const nodes = []
+  const edges = []
+
+  const cx = W * 0.48, cy = H * 0.5
+  nodes.push({ id: anchor.id, label: anchor.title, year: anchor.year, role: 'anchor', x: cx, y: cy, r: 17, color: 'var(--anchor)' })
+
+  const ancestors = (data.lineage.edges || []).filter(e => e.hop === 1).slice(0, 6)
+  ancestors.forEach((e, i) => {
+    const n = (data.lineage.nodes || []).find(x => x.id === e.to) || { id: e.to, title: e.to }
+    const y = (H / (ancestors.length + 1)) * (i + 1)
+    const x = W * 0.16 + (i % 2) * 28
+    nodes.push({ id: n.id, label: n.title, year: n.year, role: 'ancestor', x, y, r: 11, color: 'var(--ancestor)', info: `${e.epistemicIntent} · ${e.sectionRole}` })
+    edges.push({ from: anchor.id, to: n.id, color: '#60a5fa', label: `${e.epistemicIntent} (${e.sectionRole})`, context: e.sampleContext })
+  })
+
+  const refutes = (data.aftermath.refutations_and_caveats || []).slice(0, 4)
+  const fixes = (data.aftermath.fixes_and_successors || []).slice(0, 4)
+  const rightList = [
+    ...refutes.map(r => ({ ...r, role: 'refute', color: 'var(--refute)', edgeColor: '#f87171' })),
+    ...fixes.map(r => ({ ...r, role: 'fix', color: 'var(--fix)', edgeColor: '#34d399' })),
+  ]
+  rightList.forEach((item, i) => {
+    const y = (H / (rightList.length + 1)) * (i + 1)
+    const x = W * 0.82 - (i % 2) * 28
+    nodes.push({ id: item.id, label: item.title, year: item.year, role: item.role, x, y, r: 11, color: item.color, info: item.epistemicIntent })
+    edges.push({ from: item.id, to: anchor.id, color: item.edgeColor, label: item.epistemicIntent, context: (item.contexts || [])[0] })
+  })
+
+  const laterals = [
+    ...(data.neighbors.bibliographicCoupling || []).slice(0, 3).map(x => ({ ...x, via: `BibCoupling (${x.sharedRefCount} shared refs)` })),
+    ...(data.neighbors.coCitations || []).slice(0, 2).map(x => ({ ...x, via: `Co-cited (${x.coCitationCount}x)` })),
+  ].filter((x, idx, arr) => arr.findIndex(y => y.id === x.id) === idx && !nodes.some(n => n.id === x.id))
+
+  laterals.forEach((item, i) => {
+    const x = cx - 120 + (i * 80)
+    const y = 52 + (i % 2) * 26
+    nodes.push({ id: item.id, label: item.title, year: item.year, role: 'lateral', x, y, r: 9.5, color: 'var(--lateral)', info: item.via })
+    edges.push({ from: anchor.id, to: item.id, color: '#2dd4bf', dashed: true, label: item.via, context: item.sampleContext || (item.sharedKeyReferences || []).join(' · ') })
+  })
+
+  const atlasHits = (data.atlas.relatedAtlasRecords || []).slice(0, 3)
+  atlasHits.forEach((item, i) => {
+    const x = cx - 100 + i * 100
+    const y = H - 56
+    const aid = `atlas:${item.id}`
+    nodes.push({ id: aid, label: item.title, year: null, role: 'atlas', x, y, r: 9, color: 'var(--atlas)', info: `Atlas (${item.kind})` })
+    edges.push({ from: anchor.id, to: aid, color: '#c084fc', dashed: true, label: `Research Atlas (${item.matchedTerms.join(', ')})`, context: item.summary })
+  })
+
+  const nodeById = new Map(nodes.map(n => [n.id, n]))
+  let markup = `<g id="viewport">`
+  for (const [idx, e] of edges.entries()) {
+    const a = nodeById.get(e.from), b = nodeById.get(e.to)
+    if (!a || !b) continue
+    markup += `<line data-eidx="${idx}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${e.color}" stroke-width="2" stroke-opacity="0.7" ${e.dashed ? 'stroke-dasharray="5,4"' : ''} style="cursor:pointer" />`
+  }
+  for (const [idx, n] of nodes.entries()) {
+    const shortLabel = (n.label || n.id).slice(0, 32) + ((n.label || '').length > 32 ? '…' : '')
+    markup += `<g class="gnode" data-nidx="${idx}" style="cursor:pointer">
+      <circle cx="${n.x}" cy="${n.y}" r="${n.r}" fill="${n.color}" fill-opacity="0.9" stroke="#0b0e14" stroke-width="2" />
+      <text x="${n.x}" y="${n.y + n.r + 13}" text-anchor="middle" fill="#dce6f7" font-size="10.5">${esc(shortLabel)}</text>
+      ${n.year ? `<text x="${n.x}" y="${n.y + 3.5}" text-anchor="middle" fill="#0b0e14" font-size="9" font-weight="700">${esc(String(n.year).slice(-2))}</text>` : ''}
+    </g>`
+  }
+  markup += `</g>`
+  svg.innerHTML = markup
+
+  svg.querySelectorAll('line').forEach(el => {
+    el.addEventListener('mouseenter', () => {
+      const e = edges[Number(el.dataset.eidx)]
+      tip.style.display = 'block'
+      tip.innerHTML = `<b>${esc(e.label)}</b><div style="margin-top:4px;color:#cbd5e1">${esc(e.context || 'No inline context recorded.')}</div>`
+    })
+    el.addEventListener('mouseleave', () => { tip.style.display = 'none' })
+  })
+
+  svg.querySelectorAll('.gnode').forEach(el => {
+    el.addEventListener('click', () => {
+      const n = nodes[Number(el.dataset.nidx)]
+      if (n.role === 'atlas' || n.id.startsWith('bib:')) return
+      explorePaper(n.id)
+    })
+    el.addEventListener('mouseenter', () => {
+      const n = nodes[Number(el.dataset.nidx)]
+      tip.style.display = 'block'
+      tip.innerHTML = `<b>${esc(n.label)}</b><div style="margin-top:3px;color:var(--muted)">${esc(n.id)} ${n.year ? '· ' + n.year : ''} ${n.info ? '· ' + n.info : ''}</div><div style="margin-top:4px;color:var(--accent)">Click to pivot graph here</div>`
+    })
+    el.addEventListener('mouseleave', () => { tip.style.display = 'none' })
+  })
+}
+
+async function renderInspector() {
+  const body = document.getElementById('inspector-body')
+  const data = state.exploreData
+  if (!data) return
+  const tab = state.activeTab
+
+  if (tab === 'card') {
+    const p = data.card.paper
+    const mc = data.card.methodCard || {}
+    body.innerHTML = `
+      <div class="card">
+        <h3>${esc(p.title)}</h3>
+        <div class="meta">
+          <span>${esc(p.id)}</span>
+          ${p.year ? `<span>${p.year}</span>` : ''}
+          ${p.venue ? `<span>${esc(p.venue)}</span>` : ''}
+          <span>Citations: ${p.citationCount}</span>
+          <span>Fidelity: <b>${esc(p.sourceFidelity)}</b></span>
+          ${p.url ? `<a href="${esc(p.url)}" target="_blank">Open Paper ↗</a>` : ''}
+        </div>
+        <div>${(mc.pipelineStages || []).map(s => `<span class="tag stage">${esc(s)}</span>`).join('')}
+        ${(mc.mechanisms || []).map(m => `<span class="tag" title="${esc(m.evidenceExcerpt)}">${esc(m.component)}</span>`).join('')}</div>
+        ${mc.baseModels?.length ? `<div class="meta" style="margin-top:7px"><b>Base Models:</b> ${esc(mc.baseModels.join(', '))}</div>` : ''}
+        ${mc.benchmarks?.length ? `<div class="meta"><b>Benchmarks:</b> ${esc(mc.benchmarks.join(', '))}</div>` : ''}
+        ${p.codeUrls?.length ? `<div class="meta"><b>Code:</b> ${p.codeUrls.map(u => `<a href="${esc(u)}" target="_blank">${esc(u)}</a>`).join(' · ')}</div>` : ''}
+      </div>
+      <div class="card">
+        <h3>Key Equations (${(mc.keyEquations || []).length})</h3>
+        ${(mc.keyEquations || []).map(eq => `<div class="meta">${esc(eq.spanKey)} · ${esc(eq.sectionTitle)} (L${eq.lineStart})</div><div class="eq">${esc(eq.latex)}</div>`).join('') || '<div class="meta">No equations extracted.</div>'}
+      </div>
+      <div class="card">
+        <h3>Limitations &amp; Caveat Excerpts</h3>
+        ${(mc.limitations || []).map(l => `<div class="meta">${esc(l.spanKey)} · ${esc(l.sectionTitle)}</div><div class="quote">${esc(l.excerpt)}</div>`).join('') || '<div class="meta">None explicitly tagged.</div>'}
+      </div>`
+    return
+  }
+
+  if (tab === 'aftermath') {
+    const a = data.aftermath
+    const renderBucket = (title, items, cls) => `
+      <div class="card">
+        <h3>${esc(title)} (${items.length})</h3>
+        ${items.map(x => `
+          <div style="margin-bottom:9px;padding-bottom:8px;border-bottom:1px solid var(--border)">
+            <div class="result-title" onclick="explorePaper('${esc(x.id)}')">${esc(x.title)}</div>
+            <div class="meta">
+              <span class="tag ${cls}">${esc(x.epistemicIntent)}</span>
+              <span>${x.year || ''}</span><span>Cites: ${x.citationCount}</span>
+              <span>via ${esc((x.sources || []).join(', '))}</span>
+              <button class="btn-sm" onclick="addToCompare('${esc(x.id)}')">+ Compare</button>
+            </div>
+            ${x.contexts?.[0] ? `<div class="quote">${esc(x.contexts[0])}</div>` : ''}
+          </div>
+        `).join('') || '<div class="meta">None found.</div>'}
+      </div>`
+    body.innerHTML =
+      renderBucket('Refutations, Biases & Caveats', a.refutations_and_caveats || [], 'refute') +
+      renderBucket('Direct Fixes & Successors', a.fixes_and_successors || [], 'fix') +
+      renderBucket('Replications & Comparisons', a.replications_and_comparisons || [], '') +
+      (a.communityCritiquesAndDiscussions?.length ? `<div class="card"><h3>SearXNG Community &amp; OpenReview Discussions</h3>${a.communityCritiquesAndDiscussions.map(c => `<div style="margin-bottom:7px"><a href="${esc(c.url)}" target="_blank">${esc(c.title)}</a><div class="meta">${esc(c.engine)}</div><div class="quote">${esc(c.snippet)}</div></div>`).join('')}</div>` : '')
+    return
+  }
+
+  if (tab === 'lineage') {
+    const l = data.lineage
+    body.innerHTML = `
+      <div class="card">
+        <h3>Load-Bearing Ancestors (${l.edges.length} shown of ${l.totalOutgoingIndexed} indexed)</h3>
+        ${l.edges.map(e => {
+          const n = l.nodes.find(x => x.id === e.to) || { title: e.to }
+          return `<div style="margin-bottom:9px;padding-bottom:8px;border-bottom:1px solid var(--border)">
+            <div class="result-title" onclick="explorePaper('${esc(e.to)}')">${esc(n.title)}</div>
+            <div class="meta">
+              <span class="tag stage">${esc(e.epistemicIntent)}</span>
+              <span class="tag">${esc(e.sectionRole)}</span>
+              <span>Score: ${e.loadBearingScore}</span>
+              ${e.inTable ? '<span class="tag fix">in table</span>' : ''}
+              ${e.nearEquation ? '<span class="tag warn">near eq</span>' : ''}
+              <button class="btn-sm" onclick="addToCompare('${esc(e.to)}')">+ Compare</button>
+            </div>
+            ${e.sampleContext ? `<div class="quote">${esc(e.sampleContext)}</div>` : ''}
+          </div>`
+        }).join('')}
+      </div>
+      ${l.foundations?.length ? `<div class="card"><h3>Foundational Hubs (IDF-separated)</h3>${l.foundations.map(f => `<div class="meta"><b>${esc(f.title)}</b> (${f.year || ''}, ${f.citationCount} cites)</div>`).join('')}</div>` : ''}`
+    return
+  }
+
+  if (tab === 'atlas') {
+    const ab = data.atlas
+    body.innerHTML = ab.atlasAvailable ? `
+      <div class="card">
+        <h3>Research Atlas Bridge ${ab.alreadyInAtlas ? '<span class="tag fix">In Atlas</span>' : ''}</h3>
+        ${(ab.relatedAtlasRecords || []).map(r => `
+          <div style="margin-bottom:9px;padding-bottom:8px;border-bottom:1px solid var(--border)">
+            <b>${esc(r.title)}</b> <span class="tag">${esc(r.kind)}</span> <span class="tag">${esc(r.group)}</span>
+            <div class="meta">Matched: ${esc(r.matchedTerms.join(', '))}</div>
+            <div class="quote">${esc(r.summary)}</div>
+          </div>
+        `).join('') || '<div class="meta">No strong overlap with local Research Atlas records.</div>'}
+      </div>` : `<div class="empty">${esc(ab.note)}</div>`
+    return
+  }
+
+  if (tab === 'span') {
+    body.innerHTML = `
+      <div class="card">
+        <h3>Full-Text Verbatim Span Search inside ${esc(state.currentPaperId)}</h3>
+        <div style="display:flex;gap:6px;margin-bottom:8px">
+          <input id="span-q" style="flex:1" placeholder="Search equations, ablations, hyperparameters, or enter spanKey (eq:1, tab:1)..." />
+          <button class="primary" id="btn-span-go">Read</button>
+        </div>
+        <div id="span-out" class="meta">Enter a term or spanKey to inspect exact verbatim LaTeX/text spans.</div>
+      </div>`
+    document.getElementById('btn-span-go').onclick = async () => {
+      const val = document.getElementById('span-q').value.trim()
+      if (!val) return
+      const isKey = /^(sec|eq|tab|alg|p|page):/i.test(val)
+      const res = await api('/api/tool/lit_read_span', isKey ? { paper: state.currentPaperId, spanKey: val } : { paper: state.currentPaperId, query: val })
+      const items = res.span ? [res.span] : (res.matches || [])
+      document.getElementById('span-out').innerHTML = items.map(s => `
+        <div class="card">
+          <div class="meta"><b>${esc(s.spanKey)}</b> · ${esc(s.kind)} · ${esc(s.sectionTitle)} (L${s.lineStart || '?'}-${s.lineEnd || '?'})</div>
+          <div class="eq">${esc(s.text)}</div>
+        </div>
+      `).join('') || 'No matching spans.'
+    }
+    return
+  }
+
+  // Lazy-loaded views: equations, tables, version_diff, rebuttals
+  if (!state.viewCache[tab]) {
+    body.innerHTML = `<div class="loading">Loading ${esc(tab)}…</div>`
+    try {
+      state.viewCache[tab] = await api('/api/tool/lit_inspect', { paper: state.currentPaperId, view: tab, limit: 20 })
+    } catch (e) {
+      body.innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`
+      return
+    }
+  }
+  const v = state.viewCache[tab]
+  if (tab === 'equations') {
+    body.innerHTML = (v.equations || []).map(eq => `<div class="card"><div class="meta"><b>${esc(eq.spanKey)}</b> ${eq.label ? `(${esc(eq.label)})` : ''} · ${esc(eq.sectionTitle)}</div><div class="eq">${esc(eq.latex)}</div></div>`).join('') || '<div class="empty">No equations parsed.</div>'
+  } else if (tab === 'tables') {
+    body.innerHTML = (v.tables || []).map(t => `<div class="card"><h3>${esc(t.spanKey)} · ${esc(t.caption || t.sectionTitle)}</h3><div class="eq">${esc(t.content)}</div></div>`).join('') || '<div class="empty">No tables parsed.</div>'
+  } else if (tab === 'version_diff') {
+    body.innerHTML = `<div class="card"><h3>arXiv Versions</h3><div class="eq">${esc(JSON.stringify(v.versions || [], null, 2))}</div><h3>Revision Diff</h3><div class="eq">${esc(JSON.stringify(v.diff || v.note || v.error, null, 2))}</div></div>`
+  } else if (tab === 'rebuttals') {
+    body.innerHTML = `<div class="card"><h3>OpenReview</h3><div class="eq">${esc(JSON.stringify(v.openReview, null, 2))}</div></div>`
+  }
+}
+
+function updateRightTabs() {
+  document.querySelectorAll('#right-tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.rtab === state.rightTab))
+}
+
+function renderRightPane() {
+  const body = document.getElementById('right-body')
+  if (state.rightTab === 'results') {
+    const d = state.searchData
+    if (!d) { body.innerHTML = '<div class="empty">Run a search above.</div>'; return }
+    body.innerHTML = `
+      <div class="meta" style="margin-bottom:8px">
+        ${Object.entries(d.channels || {}).map(([k, v]) => `<span class="tag">${esc(k)}: ${v.count ?? 0}</span>`).join('')}
+      </div>
+      ${(d.results || []).map(r => `
+        <div class="result-row">
+          <div class="result-title" onclick="explorePaper('${esc(r.id)}')">${esc(r.title)}</div>
+          <div class="meta">
+            <span>${esc(r.id)}</span>
+            ${r.year ? `<span>${r.year}</span>` : ''}
+            <span>Cites: ${r.citationCount}</span>
+            <span>${esc((r.channels || []).join(', '))}</span>
+          </div>
+          ${r.snippet ? `<div class="quote">${esc(r.snippet.slice(0, 220))}</div>` : ''}
+          <div class="result-actions">
+            <button class="btn-sm primary" onclick="explorePaper('${esc(r.id)}')">Explore Graph</button>
+            <button class="btn-sm" onclick="addToCompare('${esc(r.id)}')">+ Compare</button>
+            ${r.url ? `<a class="btn-sm" href="${esc(r.url)}" target="_blank">Open ↗</a>` : ''}
+          </div>
+        </div>
+      `).join('') || '<div class="empty">No results found.</div>'}`
+    return
+  }
+
+  const dm = state.deltaData
+  if (!dm) { body.innerHTML = '<div class="empty">Add 2+ papers using "+ Compare" and click Compare.</div>'; return }
+  body.innerHTML = `
+    ${(dm.comparabilityWarnings || []).length ? `<div class="card"><h3>Comparability &amp; Confound Warnings</h3>${dm.comparabilityWarnings.map(w => `<div class="tag warn">${esc(w)}</div>`).join('')}</div>` : ''}
+    <div class="card">
+      <h3>Shared vs Differentiating Components</h3>
+      <div class="meta"><b>Shared:</b> ${esc(dm.sharedComponents.join(', ') || 'none')}</div>
+      <div class="meta"><b>Differentiating:</b> ${esc(dm.differentiatingComponents.join(', ') || 'none')}</div>
+    </div>
+    ${dm.directCitationEdges?.length ? `<div class="card"><h3>Direct Citation Edges</h3>${dm.directCitationEdges.map(e => `<div class="meta"><b>${esc(e.citing)} → ${esc(e.cited)}</b> <span class="tag stage">${esc(e.epistemicIntent)}</span></div><div class="quote">${esc(e.sampleContext || '')}</div>`).join('')}</div>` : ''}
+    ${(dm.papers || []).map(p => `
+      <div class="card">
+        <h3>${esc(p.title)} (${p.year || ''})</h3>
+        <div class="meta">Unique: ${esc(p.uniqueComponents.join(', ') || 'none')}</div>
+        <div class="meta">Models: ${esc(p.baseModels.join(', ') || 'n/a')} · Benchmarks: ${esc(p.benchmarks.join(', ') || 'n/a')}</div>
+        ${(p.topEquations || []).slice(0, 1).map(eq => `<div class="eq">${esc(eq.latex)}</div>`).join('')}
+      </div>
+    `).join('')}`
+}
+
+document.getElementById('btn-search').onclick = doSearch
+document.getElementById('btn-explore').onclick = () => explorePaper(document.getElementById('q-input').value.trim())
+document.getElementById('q-input').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch() })
+document.getElementById('btn-add-compare').onclick = () => addToCompare(state.currentPaperId)
+document.getElementById('btn-run-compare').onclick = runCompare
+
+document.querySelectorAll('#inspector-tabs .tab').forEach(btn => {
+  btn.onclick = () => {
+    state.activeTab = btn.dataset.tab
+    document.querySelectorAll('#inspector-tabs .tab').forEach(b => b.classList.toggle('active', b === btn))
+    renderInspector()
+  }
+})
+document.querySelectorAll('#right-tabs .tab').forEach(btn => {
+  btn.onclick = () => {
+    state.rightTab = btn.dataset.rtab
+    updateRightTabs()
+    renderRightPane()
+  }
+})
+
+refreshStatus()
+</script>
+</body>
+</html>

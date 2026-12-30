@@ -1,0 +1,12 @@
+.cache/
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+.env*
+*.log
+*.sqlite*
+*.db-*
+research-atlas/
+eval/

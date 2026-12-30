@@ -1,0 +1,22 @@
+{
+  "name": "lit-graph",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Trace citations, inspect arXiv sources and compare papers from a CLI, local web app or MCP client.",
+  "scripts": {
+    "mcp": "node server.js",
+    "cli": "node cli.js",
+    "ui": "node ui.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "zod": "^3.25.0"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "repository": "github:el3mentdev/lit-graph"
+}
